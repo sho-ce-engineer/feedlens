@@ -12,7 +12,7 @@ RSSフィードをAI(Gemini)でフィルタリング・要約し、Discordに配
 - Hotでない記事、上限を超えた記事、会員限定の記事は通知しません(実行結果サマリに件数が出ます)
 
 GitHub Actionsで毎日1回(05:00 JST)自動実行されます。  
-*※RSSメディア、フィルタリング要件、時間や頻度などは、パラメータを変更することで任意の動作に変更できます。*
+_※RSSメディア、フィルタリング要件、時間や頻度などは、パラメータを変更することで任意の動作に変更できます。_
 
 ## アーキテクチャ
 
@@ -134,11 +134,13 @@ bun run index.ts
 リポジトリの Settings → Secrets and variables → Actions で、以下を登録してください。
 
 **Secrets**
+
 - `GEMINI_API_KEY`
 - `DISCORD_HOT_WEBHOOK_URL`
 - `DISCORD_LOG_WEBHOOK_URL`(任意。実行結果サマリの通知先)
 
 **Variables**
+
 - `GEMINI_MODEL`
 - `GEMINI_CONCURRENCY`(任意。Geminiの同時呼び出し数。未設定なら3。レート制限(429)に当たる場合は下げる)
 
