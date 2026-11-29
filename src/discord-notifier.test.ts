@@ -165,6 +165,7 @@ describe("buildHeading", () => {
 	test("カテゴリ名と件数の見出しにする", () => {
 		expect(buildHeading("tech", 15)).toBe("## 技術記事(15件)");
 		expect(buildHeading("product", 5)).toBe("## 製品・ガジェット(5件)");
+		expect(buildHeading("competitor", 5)).toBe("## 競合の動き(5件)");
 	});
 });
 
@@ -207,6 +208,12 @@ describe("buildRunSummary", () => {
 				cut: 0,
 				paywalled: 1,
 			}),
+			competitor: stats({
+				limit: 5,
+				candidates: 4,
+				notified: 4,
+				cut: 0,
+			}),
 		},
 		errors: [],
 	};
@@ -228,6 +235,9 @@ describe("buildRunSummary", () => {
 		expect(text).toContain(
 			"製品・ガジェット(上限5件): Hot 3件 → 通知 2件 / 上限で省略 0件 / 会員限定で破棄 1件",
 		);
+		expect(text).toContain(
+			"競合の動き(上限5件): Hot 4件 → 通知 4件 / 上限で省略 0件 / 会員限定で破棄 0件",
+		);
 	});
 
 	test("省略が少なければ、見直しの警告は出ない", () => {
@@ -246,6 +256,7 @@ describe("buildRunSummary", () => {
 			"⚠️ 技術記事: Hot候補の半数超(25/40件)が上限で省略されています",
 		);
 		expect(text).not.toContain("⚠️ 製品・ガジェット");
+		expect(text).not.toContain("⚠️ 競合の動き");
 	});
 
 	test("エラーは件数と内容を表示し、10件を超えた分は省略する", () => {

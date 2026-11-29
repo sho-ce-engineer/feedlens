@@ -1,21 +1,26 @@
 import Parser from "rss-parser";
-import urls from "../feeds.json";
+import feedsJson from "../feeds.json";
 import {
 	type Article,
 	type ArticleError,
 	ArticleSchema,
+	type Category,
 } from "./domain/article";
+import { FeedsSchema } from "./domain/feed";
 
 type FetchError = {
 	reason: unknown;
-	url?: string; //実際にはurlsとindexは同じものから参照しているためundefinedにはなり得ない
+	url?: string; //実際にはfeedsとindexは同じものから参照しているためundefinedにはなり得ない
 };
 
 const parser = new Parser();
 
+const feeds = FeedsSchema.parse(feedsJson);
+
 // 取得済みフィードの各記事を検証し、Articleに変換する
 export const parseFeed = (
 	feed: Parser.Output<Record<string, unknown>>,
+	category?: Category,
 ): { articles: Article[]; articlesError: ArticleError[] } => {
 	const articles: Article[] = [];
 	const articlesError: ArticleError[] = [];
@@ -30,6 +35,7 @@ export const parseFeed = (
 			pubDate: rawItem.isoDate ?? rawItem.pubDate,
 			description: rawItem.contentSnippet ?? rawItem.content ?? "",
 			sourceName: feed.title?.trim() ?? "",
+			feedCategory: category,
 		});
 		if (parsed.success) {
 			articles.push(parsed.data);
@@ -58,18 +64,18 @@ export const fetchFeeds = async (): Promise<{
 	const fetchError: FetchError[] = [];
 
 	const results = await Promise.allSettled(
-		urls.map((url) => parser.parseURL(url)),
+		feeds.map((feed) => parser.parseURL(feed.url)),
 	);
 
 	for (const [index, result] of results.entries()) {
 		if (result.status === "fulfilled") {
-			const parsed = parseFeed(result.value);
+			const parsed = parseFeed(result.value, feeds[index]?.category);
 			articles.push(...parsed.articles);
 			articlesError.push(...parsed.articlesError);
 		} else {
 			fetchError.push({
 				reason: result.reason,
-				url: urls[index],
+				url: feeds[index]?.url,
 			});
 		}
 	}

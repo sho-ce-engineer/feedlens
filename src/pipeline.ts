@@ -5,7 +5,7 @@ import {
 	type ClassifiedArticle,
 	categories,
 } from "./domain/article";
-import type { Classifier, HotJudgement } from "./domain/classifier";
+import type { Classifier } from "./domain/classifier";
 import type { Result } from "./domain/result";
 
 export const summaryFallback =
@@ -14,6 +14,7 @@ export const summaryFallback =
 export const categoryLimits: Record<Category, number> = {
 	tech: 15,
 	product: 5,
+	competitor: 5,
 };
 
 export const filterRecent = (
@@ -27,6 +28,12 @@ export const filterRecent = (
 // エラーに処理名と記事のURLを付け、どの記事のどの処理で失敗したか分かるようにする
 const withContext = (phase: string, article: Article, error: string): string =>
 	`[${phase}] ${article.link} ${error}`;
+
+const byCategory = <T>(init: () => T): Record<Category, T> => ({
+	tech: init(),
+	product: init(),
+	competitor: init(),
+});
 
 export type SelectionStats = {
 	limit: number;
@@ -46,10 +53,10 @@ export type PipelineResult = {
 	errors: string[];
 };
 
-type Candidate = { article: Article; judgement: HotJudgement };
+type Candidate = { article: Article; category: Category; score: number };
 
 const byRank = (a: Candidate, b: Candidate): number =>
-	b.judgement.score - a.judgement.score ||
+	b.score - a.score ||
 	b.article.pubDate.getTime() - a.article.pubDate.getTime();
 
 type SummarizeOutcome =
@@ -60,17 +67,13 @@ const summarizeCandidate = async (
 	candidate: Candidate,
 	classifier: Classifier,
 ): Promise<SummarizeOutcome> => {
-	const { article, judgement } = candidate;
+	const { article, category, score } = candidate;
 	const result = await classifier.summarize(article);
 
 	if (result.success && result.data.isPaywalled) {
 		return { type: "paywalled", errors: [] };
 	}
-	const base = {
-		article,
-		category: judgement.category,
-		score: judgement.score,
-	};
+	const base = { article, category, score };
 	if (!result.success) {
 		return {
 			type: "ok",
@@ -141,7 +144,7 @@ export const processArticles = async (
 
 	const errors: string[] = [];
 	let judgeFailedCount = 0;
-	const candidates: Record<Category, Candidate[]> = { tech: [], product: [] };
+	const candidates = byCategory<Candidate[]>(() => []);
 
 	for (const { article, result } of judged) {
 		if (!result.success) {
@@ -152,14 +155,22 @@ export const processArticles = async (
 		if (!result.data.isHot) {
 			continue;
 		}
-		candidates[result.data.category].push({
-			article,
-			judgement: result.data,
-		});
+		const category = article.feedCategory ?? result.data.category;
+		if (category === undefined) {
+			judgeFailedCount++;
+			errors.push(withContext("判定", article, "category is missing."));
+			continue;
+		}
+		candidates[category].push({ article, category, score: result.data.score });
 	}
 
-	const sections: Sections = { tech: [], product: [] };
-	const selection = {} as Record<Category, SelectionStats>;
+	const sections = byCategory<ClassifiedArticle[]>(() => []);
+	const selection = byCategory<SelectionStats>(() => ({
+		limit: 0,
+		candidates: 0,
+		cut: 0,
+		paywalled: 0,
+	}));
 
 	// カテゴリを並列にすると、Geminiの同時呼び出し数がconcurrencyを超えてレート制限に当たる
 	for (const category of categories) {
@@ -188,7 +199,7 @@ export const sendSections = async (
 	sections: Sections,
 	sender: Sender,
 ): Promise<{ notified: Record<Category, number>; errors: string[] }> => {
-	const notified: Record<Category, number> = { tech: 0, product: 0 };
+	const notified = byCategory(() => 0);
 	const errors: string[] = [];
 
 	for (const category of categories) {

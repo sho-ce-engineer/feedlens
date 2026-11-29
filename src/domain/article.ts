@@ -1,12 +1,17 @@
 import { z } from "zod";
 
-export const categories = ["tech", "product"] as const;
+export const judgedCategories = ["tech", "product"] as const;
+export const JudgedCategorySchema = z.enum(judgedCategories);
+export type JudgedCategory = z.infer<typeof JudgedCategorySchema>;
+
+export const categories = ["tech", "product", "competitor"] as const;
 export const CategorySchema = z.enum(categories);
 export type Category = z.infer<typeof CategorySchema>;
 
 export const categoryLabels: Record<Category, string> = {
 	tech: "技術記事",
 	product: "製品・ガジェット",
+	competitor: "競合の動き",
 };
 
 //RSSから取得した記事
@@ -17,6 +22,7 @@ export const ArticleSchema = z.object({
 	pubDate: z.coerce.date(),
 	description: z.string(),
 	sourceName: z.string(),
+	feedCategory: CategorySchema.optional(),
 });
 
 export type Article = z.infer<typeof ArticleSchema>;
