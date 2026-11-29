@@ -1,7 +1,7 @@
 import * as z from "zod";
 import criteriaJson from "../../criteria.json";
 import { ai, geminiModel } from "../config";
-import { type Article, CategorySchema } from "../domain/article";
+import { type Article, JudgedCategorySchema } from "../domain/article";
 import type { Classifier, Judgement, Summary } from "../domain/classifier";
 import { CriteriaSchema } from "../domain/criteria";
 import type { Result } from "../domain/result";
@@ -11,25 +11,38 @@ const criteria = CriteriaSchema.parse(criteriaJson);
 
 export const judgeResponseSchema = z.object({
 	isHot: z.boolean(),
-	category: CategorySchema.optional(),
+	category: JudgedCategorySchema.optional(),
 	score: z.number().int().min(1).max(10).optional(),
 });
 
 export const toJudgement = (
 	response: z.infer<typeof judgeResponseSchema>,
+	requireCategory: boolean,
 ): Result<Judgement> => {
 	if (!response.isHot) {
 		return { success: true, data: { isHot: false } };
 	}
-	if (response.category === undefined || response.score === undefined) {
+	if (response.score === undefined) {
 		return {
 			success: false,
-			error: "judge: isHot is true, but category or score is missing.",
+			error: "judge: isHot is true, but score is missing.",
+		};
+	}
+	if (requireCategory && response.category === undefined) {
+		return {
+			success: false,
+			error: "judge: isHot is true, but category is missing.",
 		};
 	}
 	return {
 		success: true,
-		data: { isHot: true, category: response.category, score: response.score },
+		data: {
+			isHot: true,
+			score: response.score,
+			...(response.category === undefined
+				? {}
+				: { category: response.category }),
+		},
 	};
 };
 
@@ -139,7 +152,7 @@ export class GeminiClassifier implements Classifier {
 		}
 
 		if (output.success === true) {
-			return toJudgement(output.data);
+			return toJudgement(output.data, article.feedCategory === undefined);
 		} else {
 			return { success: false, error: output.error.toString() };
 		}

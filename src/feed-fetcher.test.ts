@@ -68,3 +68,24 @@ describe("parseFeed", () => {
 		expect(articlesError[0]?.pageName).toBe("RSS2の記事");
 	});
 });
+
+describe("parseFeed のフィードのカテゴリ", () => {
+	test("カテゴリを渡すと、記事のfeedCategoryになる", async () => {
+		const { articles } = parseFeed(
+			await parser.parseString(
+				rss2Xml("<pubDate>Thu, 22 Oct 2026 23:00:00 GMT</pubDate>"),
+			),
+			"competitor",
+		);
+		expect(articles[0]?.feedCategory).toBe("competitor");
+	});
+
+	test("カテゴリを渡さなければ、feedCategoryは付かない", async () => {
+		const { articles } = parseFeed(
+			await parser.parseString(
+				rss2Xml("<pubDate>Thu, 22 Oct 2026 23:00:00 GMT</pubDate>"),
+			),
+		);
+		expect(articles[0]?.feedCategory).toBeUndefined();
+	});
+});

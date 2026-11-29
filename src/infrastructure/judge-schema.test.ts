@@ -21,6 +21,12 @@ describe("judgeResponseSchema", () => {
 		expect(parse({ isHot: true, category: "news", score: 5 })).toBe(false);
 	});
 
+	test("competitorは、判定が返すカテゴリとしては受け付けない", () => {
+		expect(parse({ isHot: true, category: "competitor", score: 5 })).toBe(
+			false,
+		);
+	});
+
 	test("JSON Schemaに変換でき、isHotだけが必須になる", () => {
 		const json = z.toJSONSchema(judgeResponseSchema) as {
 			required?: string[];
@@ -31,21 +37,38 @@ describe("judgeResponseSchema", () => {
 
 describe("toJudgement", () => {
 	test("isHotがtrueなら、category・scoreを持つ判定にする", () => {
-		expect(toJudgement({ isHot: true, category: "tech", score: 8 })).toEqual({
+		expect(
+			toJudgement({ isHot: true, category: "tech", score: 8 }, true),
+		).toEqual({
 			success: true,
 			data: { isHot: true, category: "tech", score: 8 },
 		});
 	});
 
 	test("isHotがfalseなら、categoryやscoreが付いていても捨てる", () => {
-		expect(toJudgement({ isHot: false, category: "tech", score: 3 })).toEqual({
+		expect(
+			toJudgement({ isHot: false, category: "tech", score: 3 }, true),
+		).toEqual({
 			success: true,
 			data: { isHot: false },
 		});
 	});
 
-	test("isHotがtrueでcategoryまたはscoreが無ければ失敗にする", () => {
-		expect(toJudgement({ isHot: true, score: 8 }).success).toBe(false);
-		expect(toJudgement({ isHot: true, category: "tech" }).success).toBe(false);
+	test("categoryが必要なのに無ければ、失敗にする", () => {
+		expect(toJudgement({ isHot: true, score: 8 }, true).success).toBe(false);
+	});
+
+	test("categoryが不要なら(フィードのカテゴリがある記事)、無くても成功にする", () => {
+		expect(toJudgement({ isHot: true, score: 8 }, false)).toEqual({
+			success: true,
+			data: { isHot: true, score: 8 },
+		});
+	});
+
+	test("isHotがtrueでscoreが無ければ、失敗にする", () => {
+		expect(toJudgement({ isHot: true, category: "tech" }, true).success).toBe(
+			false,
+		);
+		expect(toJudgement({ isHot: true }, false).success).toBe(false);
 	});
 });

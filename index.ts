@@ -1,4 +1,4 @@
-import urls from "./feeds.json";
+import feeds from "./feeds.json";
 import { geminiConcurrency } from "./src/config";
 import { dedupeArticles } from "./src/dedupe";
 import {
@@ -44,7 +44,7 @@ if (articlesError.length > 0 || fetchError.length > 0 || errors.length > 0) {
 }
 
 const summaryResult = await notifyRunSummary({
-	feedCount: urls.length,
+	feedCount: feeds.length,
 	fetchErrorCount: fetchError.length,
 	parseErrorCount: articlesError.length,
 	articleCount: articles.length,
@@ -54,6 +54,10 @@ const summaryResult = await notifyRunSummary({
 	categories: {
 		tech: { ...selection.tech, notified: sent.notified.tech },
 		product: { ...selection.product, notified: sent.notified.product },
+		competitor: {
+			...selection.competitor,
+			notified: sent.notified.competitor,
+		},
 	},
 	errors: allErrors,
 });

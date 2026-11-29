@@ -9,19 +9,24 @@ import {
 	summaryFallback,
 } from "./pipeline";
 
-const makeArticle = (i: number, pubDate: Date = new Date()): Article => ({
+const makeArticle = (
+	i: number,
+	pubDate: Date = new Date(),
+	feedCategory?: Category,
+): Article => ({
 	title: `記事${i}`,
 	link: `https://test.com/${i}`,
 	guid: `guid-${i}`,
 	pubDate,
 	description: "説明文",
 	sourceName: "テストメディア",
+	feedCategory,
 });
 
 const ok = <T>(data: T): Result<T> => ({ success: true, data });
 const ng = <T>(error: string): Result<T> => ({ success: false, error });
 
-const hot = (category: Category, score: number): Judgement => ({
+const hot = (category: "tech" | "product", score: number): Judgement => ({
 	isHot: true,
 	category,
 	score,
@@ -38,6 +43,8 @@ const makeClassifier = (
 });
 
 const links = (items: ClassifiedArticle[]) => items.map((c) => c.article.link);
+
+const noSections = { tech: [], product: [], competitor: [] };
 
 describe("filterRecent", () => {
 	const now = new Date("2026-01-02T00:00:00Z").getTime();
@@ -60,7 +67,7 @@ describe("processArticles", () => {
 			[makeArticle(1)],
 			makeClassifier({ "https://test.com/1": ok(notHot) }),
 		);
-		expect(result.sections).toEqual({ tech: [], product: [] });
+		expect(result.sections).toEqual(noSections);
 		expect(result.selection.tech.candidates).toBe(0);
 		expect(result.errors).toEqual([]);
 	});
@@ -80,6 +87,45 @@ describe("processArticles", () => {
 		]);
 		expect(result.sections.product).toEqual([
 			{ article: b, summary: "要約", category: "product", score: 6 },
+		]);
+		expect(result.sections.competitor).toEqual([]);
+	});
+
+	test("競合のフィードの記事は、フィードのカテゴリで振り分け、判定がカテゴリを返さなくてもよい", async () => {
+		const a = makeArticle(1, new Date(), "competitor");
+		const result = await processArticles(
+			[a],
+			makeClassifier({
+				"https://test.com/1": ok({ isHot: true, score: 7 }),
+			}),
+		);
+		expect(result.sections.competitor).toEqual([
+			{ article: a, summary: "要約", category: "competitor", score: 7 },
+		]);
+		expect(result.sections.tech).toEqual([]);
+	});
+
+	test("フィードのカテゴリがあれば、判定が返したカテゴリより優先する", async () => {
+		const a = makeArticle(1, new Date(), "competitor");
+		const result = await processArticles(
+			[a],
+			makeClassifier({ "https://test.com/1": ok(hot("tech", 7)) }),
+		);
+		expect(links(result.sections.competitor)).toEqual(["https://test.com/1"]);
+		expect(result.sections.tech).toEqual([]);
+	});
+
+	test("フィードのカテゴリが無く、判定もカテゴリを返さなければ、判定失敗として扱う", async () => {
+		const result = await processArticles(
+			[makeArticle(1)],
+			makeClassifier({
+				"https://test.com/1": ok({ isHot: true, score: 7 }),
+			}),
+		);
+		expect(result.sections).toEqual(noSections);
+		expect(result.judgeFailedCount).toBe(1);
+		expect(result.errors).toEqual([
+			"[判定] https://test.com/1 category is missing.",
 		]);
 	});
 
@@ -111,7 +157,7 @@ describe("processArticles", () => {
 			articles,
 			makeClassifier(judgements),
 			1,
-			{ tech: 3, product: 5 },
+			{ tech: 3, product: 5, competitor: 5 },
 		);
 		expect(links(result.sections.tech)).toEqual([
 			"https://test.com/1",
@@ -126,20 +172,30 @@ describe("processArticles", () => {
 		});
 	});
 
-	test("上限はカテゴリごとで、余った枠をもう一方に回さない", async () => {
-		const articles = [1, 2, 3].map((i) => makeArticle(i));
+	test("上限はカテゴリごとで、余った枠をほかのカテゴリに回さない", async () => {
+		const articles = [
+			makeArticle(1),
+			makeArticle(2),
+			makeArticle(3),
+			makeArticle(4, new Date(), "competitor"),
+			makeArticle(5, new Date(), "competitor"),
+		];
 		const result = await processArticles(
 			articles,
 			makeClassifier({
 				"https://test.com/1": ok(hot("product", 9)),
 				"https://test.com/2": ok(hot("product", 8)),
 				"https://test.com/3": ok(hot("tech", 1)),
+				"https://test.com/4": ok({ isHot: true, score: 9 }),
+				"https://test.com/5": ok({ isHot: true, score: 8 }),
 			}),
 			1,
-			{ tech: 5, product: 1 },
+			{ tech: 5, product: 1, competitor: 1 },
 		);
 		expect(links(result.sections.product)).toEqual(["https://test.com/1"]);
 		expect(result.selection.product.cut).toBe(1);
+		expect(links(result.sections.competitor)).toEqual(["https://test.com/4"]);
+		expect(result.selection.competitor.cut).toBe(1);
 		expect(links(result.sections.tech)).toEqual(["https://test.com/3"]);
 		expect(result.selection.tech.cut).toBe(0);
 	});
@@ -155,7 +211,11 @@ describe("processArticles", () => {
 				return ok(fine);
 			},
 		};
-		await processArticles(articles, classifier, 1, { tech: 2, product: 5 });
+		await processArticles(articles, classifier, 1, {
+			tech: 2,
+			product: 5,
+			competitor: 5,
+		});
 		expect(summarized.sort()).toEqual([
 			"https://test.com/1",
 			"https://test.com/2",
@@ -176,7 +236,7 @@ describe("processArticles", () => {
 				{ "https://test.com/1": ok({ summary: "要約", isPaywalled: true }) },
 			),
 			1,
-			{ tech: 2, product: 5 },
+			{ tech: 2, product: 5, competitor: 5 },
 		);
 		expect(links(result.sections.tech)).toEqual([
 			"https://test.com/2",
@@ -196,7 +256,7 @@ describe("processArticles", () => {
 			[makeArticle(1)],
 			makeClassifier({ "https://test.com/1": ng("judge failed") }),
 		);
-		expect(result.sections).toEqual({ tech: [], product: [] });
+		expect(result.sections).toEqual(noSections);
 		expect(result.judgeFailedCount).toBe(1);
 		expect(result.errors).toEqual(["[判定] https://test.com/1 judge failed"]);
 	});
@@ -253,6 +313,7 @@ describe("sendSections", () => {
 			{
 				tech: [classified(1, "tech"), classified(2, "tech")],
 				product: [classified(3, "product")],
+				competitor: [classified(4, "competitor")],
 			},
 			{
 				heading: async (category, count) => {
@@ -271,15 +332,17 @@ describe("sendSections", () => {
 			"https://test.com/2",
 			"見出し:product:1",
 			"https://test.com/3",
+			"見出し:competitor:1",
+			"https://test.com/4",
 		]);
-		expect(result.notified).toEqual({ tech: 2, product: 1 });
+		expect(result.notified).toEqual({ tech: 2, product: 1, competitor: 1 });
 		expect(result.errors).toEqual([]);
 	});
 
 	test("記事が無いカテゴリは、見出しも送らない", async () => {
 		const headings: string[] = [];
 		await sendSections(
-			{ tech: [], product: [classified(1, "product")] },
+			{ tech: [], product: [classified(1, "product")], competitor: [] },
 			{
 				heading: async (category) => {
 					headings.push(category);
@@ -293,7 +356,7 @@ describe("sendSections", () => {
 
 	test("通知に失敗した記事は件数に含めず、エラーを記録する", async () => {
 		const result = await sendSections(
-			{ tech: [classified(1, "tech")], product: [] },
+			{ tech: [classified(1, "tech")], product: [], competitor: [] },
 			{
 				heading: async () => ok(undefined),
 				hot: async () => ng("notify failed"),

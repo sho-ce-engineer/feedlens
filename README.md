@@ -6,9 +6,10 @@ RSSフィードをAI(Gemini)でフィルタリング・要約し、Discordに配
 
 任意のWebメディアのRSSフィードを毎日任意の時間に取得し、あらかじめ定義したテーマ(ジュニアエンジニアの成長に役立つ内容かどうか)に沿ってGeminiが判定・分類・採点します。
 
-- 判定を通過した記事(Hot)を「技術記事」と「製品・ガジェット」に分け、それぞれ点数(1〜10)の高い順に、上限件数まで要約付きで #hot-news に通知
-  - 上限は技術記事15件・製品・ガジェット5件(`src/pipeline.ts` の `categoryLimits`)
-  - カテゴリごとに見出しを付けて送ります
+- 判定を通過した記事(Hot)を「技術記事」「製品・ガジェット」「競合の動き」の3つの区画に分け、それぞれ点数(1〜10)の高い順に、上限件数まで要約付きで #hot-news に通知
+  - 上限は技術記事15件・製品・ガジェット5件・競合の動き5件(`src/pipeline.ts` の `categoryLimits`)
+  - 区画ごとに見出しを付けて送ります
+  - 「競合の動き」は、`feeds.json` で `"category": "competitor"` を付けたフィードの記事です(記事の内容ではなく、フィードで決まります)
 - Hotでない記事、上限を超えた記事、会員限定の記事は通知しません(実行結果サマリに件数が出ます)
 
 GitHub Actionsで毎日1回(05:00 JST)自動実行されます。  
@@ -21,9 +22,10 @@ Clean Architectureの考え方を、必要な箇所にのみ選択的に適用�
 ```
 src/
   domain/
-    article.ts             # Article, ClassifiedArticle, カテゴリ(tech/product) などのデータ型(zodスキーマ)
+    article.ts             # Article, ClassifiedArticle, カテゴリ(tech/product/competitor) などのデータ型(zodスキーマ)
     classifier.ts          # Classifier interface(契約) — AI実装を差し替え可能にするための抽象化
     criteria.ts            # Hot判定の基準(criteria.json)のスキーマ
+    feed.ts                # フィード一覧(feeds.json)のスキーマ
     result.ts              # Result<T> 汎用の成功/失敗型
   infrastructure/
     gemini-classifier.ts   # Classifier の実装。Gemini API呼び出し・リトライ・構造化出力の検証
@@ -33,8 +35,9 @@ src/
   url-normalize.ts         # URLの正規化(計測用クエリ・フラグメント・末尾スラッシュの除去など)
   dedupe.ts                # 正規化したURLが同じ記事を1件にまとめる
   discord-notifier.ts      # Discord Webhook通知(429リトライ・見出し・実行結果サマリ含む)
-  pipeline.ts              # 判定→カテゴリ別に点数順→上限まで要約→通知の流れと失敗時のフォールバック
-criteria.json              # Hot判定のテーマ・除外条件
+  pipeline.ts              # 判定→区画別に点数順→上限まで要約→通知の流れと失敗時のフォールバック
+feeds.json                 # 取得するフィード(URLと、必要なら固定のカテゴリ)
+criteria.json              # Hot判定のテーマ・除外条件(通常用と、競合用)
 index.ts                   # 全体の組み立て役
 ```
 
@@ -43,18 +46,20 @@ interfaceによる抽象化は「**実装を差し替える可能性が現実的
 ## 処理フロー
 
 ```
-① feed-fetcher.ts でRSSフィードを取得
+① feed-fetcher.ts でRSSフィードを取得(フィードに付けたカテゴリは、記事に引き継ぐ)
 ② 直近24時間以内に公開された記事のみに絞り込み
    さらに、同じURL(計測用クエリ・フラグメント・末尾スラッシュを除いて比較)の記事は1件にまとめる(最初に現れた記事を残す)
-③ 記事ごとに GeminiClassifier.judge() で判定(Hotか・技術/製品の分類・1〜10の点数。GEMINI_CONCURRENCY 件まで並列に実行)
+③ 記事ごとに GeminiClassifier.judge() で判定(Hotか・1〜10の点数・技術/製品の分類。GEMINI_CONCURRENCY 件まで並列に実行)
+     競合のフィードの記事は、競合用のテーマで判定する(分類は求めない)
      Hotでない → 通知しない
      判定失敗 → 通知しない(エラーとして記録し、サマリに件数を出す)
-④ Hotをカテゴリ別(技術記事/製品・ガジェット)に、点数の高い順(同点は公開日の新しい順)に並べる
-⑤ カテゴリごとに、上位から上限件数まで GeminiClassifier.summarize() で要約(URL context toolで本文を取得)
+④ Hotを区画別(技術記事/製品・ガジェット/競合の動き)に、点数の高い順(同点は公開日の新しい順)に並べる
+     フィードにカテゴリがあればそれを、無ければGeminiの分類を使う
+⑤ 区画ごとに、上位から上限件数まで GeminiClassifier.summarize() で要約(URL context toolで本文を取得)
      会員限定と判定された記事は破棄し、次の候補で枠を埋める
      要約失敗 → 要約なしで通知対象に残す
      上限に入らなかった記事は要約もしない(件数だけ「上限で省略」として数える)
-⑥ カテゴリごとに、見出し → 記事の順で #hot-news に1件ずつ送る
+⑥ 区画ごとに、見出し → 記事の順で #hot-news に1件ずつ送る
 ⑦ 発生したエラーは処理を止めずに記録し、最後にまとめてログ出力
 ⑧ 実行結果サマリ(件数・上限で省略した数・エラー)を Discord に1回通知
 ```
@@ -65,7 +70,7 @@ interfaceによる抽象化は「**実装を差し替える可能性が現実的
 
 ### 上限で省略された件数
 
-実行結果サマリに、カテゴリごとの「Hot件数 → 通知数 / 上限で省略 / 会員限定で破棄」が出ます。Hot候補の半数を超えて上限で省略されたカテゴリには警告が付きます。大半が省略されている場合は、判定基準(`criteria.json`)や上限の見直しの目安にしてください。
+実行結果サマリに、区画ごとの「Hot件数 → 通知数 / 上限で省略 / 会員限定で破棄」が出ます。Hot候補の半数を超えて上限で省略された区画には警告が付きます。大半が省略されている場合は、判定基準(`criteria.json`)や上限の見直しの目安にしてください。
 
 ## 技術スタック
 
@@ -105,19 +110,21 @@ GEMINI_CONCURRENCY = 3 # 任意。Geminiの同時呼び出し数(未設定なら
 
 ### 3. フィード一覧の設定
 
-`feeds.json`に、取得したいRSSフィードのURLを配列で列挙します。
+`feeds.json`に、取得したいRSSフィードを配列で列挙します。各要素は `url` と、任意の `category` を持ちます。
 
 ```json
-//例
 [
-  "https://api.findy-code.io/rss/media/recent",
-  "https://rss.itmedia.co.jp/rss/2.0/news_nettopics.xml"
+	{ "url": "https://api.findy-code.io/rss/media/recent" },
+	{ "url": "https://example.com/tech-blog/feed", "category": "competitor" }
 ]
 ```
 
+- `category` を付けないフィードは、記事ごとにGeminiが「技術記事」か「製品・ガジェット」に分類します
+- `"category": "competitor"` を付けたフィードの記事は、すべて「競合の動き」として扱います
+
 ### 4. 判定基準の設定
 
-`criteria.json`で、記事を「Hot」と判定するテーマ(`themes`)と、Hotにしない記事の例(`rejects`)を編集できます。コードを変更せずに判定基準を調整できます。
+`criteria.json`で、記事を「Hot」と判定するテーマ(`themes`)と、Hotにしない記事の例(`rejects`)を編集できます。コードを変更せずに判定基準を調整できます。競合のフィードの記事には、`competitor` の中の `themes` と `rejects` が使われます。
 
 技術記事と製品・ガジェットの分類、点数の付け方は、`src/infrastructure/prompts.ts` のプロンプトで指示しています。
 

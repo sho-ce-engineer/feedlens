@@ -1,4 +1,4 @@
-import type { Article, Category } from "./article";
+import type { Article, JudgedCategory } from "./article";
 import type { Result } from "./result";
 
 export type Summary = {
@@ -9,7 +9,7 @@ export type Summary = {
 
 export type HotJudgement = {
 	isHot: true;
-	category: Category;
+	category?: JudgedCategory;
 	// 1〜10の整数。大きいほど読むべき
 	score: number;
 };

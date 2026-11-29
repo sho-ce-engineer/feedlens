@@ -19,6 +19,10 @@ const article: Article = {
 const criteria: Criteria = {
 	themes: ["テーマA", "テーマB"],
 	rejects: ["雑談", "炎上ネタ"],
+	competitor: {
+		themes: ["競合テーマX", "競合テーマY"],
+		rejects: ["告知", "募集"],
+	},
 };
 
 describe("buildJudgePrompt", () => {
@@ -35,6 +39,28 @@ describe("buildJudgePrompt", () => {
 		expect(prompt).toContain('"tech"');
 		expect(prompt).toContain('"product"');
 		expect(prompt).toContain("1〜10の整数");
+	});
+
+	test("競合のフィードの記事は、競合用のテーマと除外条件を使い、分類は求めない", () => {
+		const prompt = buildJudgePrompt(
+			{ ...article, feedCategory: "competitor" },
+			criteria,
+		);
+		expect(prompt).toContain("- 競合テーマX\n- 競合テーマY");
+		expect(prompt).toContain("告知・募集");
+		expect(prompt).toContain("1〜10の整数");
+		expect(prompt).toContain("タイトル: テストタイトル");
+		expect(prompt).not.toContain("テーマA");
+		expect(prompt).not.toContain('"tech"');
+	});
+
+	test("競合以外のフィードのカテゴリが付いた記事は、通常のテーマを使う", () => {
+		const prompt = buildJudgePrompt(
+			{ ...article, feedCategory: "tech" },
+			criteria,
+		);
+		expect(prompt).toContain("- テーマA\n- テーマB");
+		expect(prompt).not.toContain("競合テーマX");
 	});
 });
 
