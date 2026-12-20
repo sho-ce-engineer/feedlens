@@ -4,14 +4,14 @@
 	"type": "module",
 	"private": true,
 	"devDependencies": {
-		"@biomejs/biome": "2.6.10",
+		"@biomejs/biome": "2.6.11",
 		"@types/bun": "latest"
 	},
 	"peerDependencies": {
 		"typescript": "^5"
 	},
 	"dependencies": {
-		"@google/genai": "^3.7.0",
+		"@google/genai": "^3.9.0",
 		"rss-parser": "^3.13.0",
 		"zod": "^4.6.7"
 	},
